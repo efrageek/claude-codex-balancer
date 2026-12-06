@@ -3,7 +3,7 @@ import type { On } from 'claude-code'
 
 const TOOL = 'mcp__balancer__codex_run'
 
-function jobMocks(on: On, realPaths: Record<string, string> = {}) {
+function jobMocks(on: On, realPaths: Record<string, string> = {}, answer = 'Run') {
   mock.clock(on)
   mock.env(on, { HOME: '/home/test' })
   const calls = { questions: [] as string[], commands: [] as string[] }
@@ -18,10 +18,11 @@ function jobMocks(on: On, realPaths: Record<string, string> = {}) {
       realPath: e.resolve ? realPaths[e.path] ?? e.path : undefined, size: 0, mtimeMs: 0, isLink: e.path in realPaths,
     },
   }))
-  on('tool.check', () => ({ decision: 'ask' as const }))
+  // Only codex_run is undecided: newer engines also run this check for the plugin's own question, and an 'ask' there has no one to answer it.
+  on('tool.check', { tool: TOOL }, () => ({ decision: 'ask' as const }))
   on('tool.call', { tool: 'AskUserQuestion' }, (_$, e) => {
     calls.questions.push(e.questions[0]!.question)
-    return { result: { questions: e.questions, answers: { [e.questions[0]!.question]: 'Run' } } }
+    return { result: { questions: e.questions, answers: { [e.questions[0]!.question]: answer } } }
   })
   on('tool.call', { tool: 'Bash' }, (_$, e) => {
     calls.commands.push(e.command)
@@ -295,6 +296,14 @@ for (const args of ['low', 'account-model low']) {
     expect(calls.commands[0]).toContain('model_reasoning_effort="medium"')
   })
 }
+
+test('a declined confirmation starts no job', async ($, on) => {
+  const calls = jobMocks(on, {}, 'Cancel')
+  const r = await $.tool.call({ tool: TOOL, dir: '/w/repo' } as never)
+  expect(r.deny ?? r.text).toContain('not confirmed')
+  expect(calls.questions.length).toBe(1)
+  expect(calls.commands).toEqual([])
+})
 
 test('effort fitting never raises a job above the band ceiling', { options: { codexEffort: 'low' } }, async ($, on) => {
   const calls = jobMocks(on)
