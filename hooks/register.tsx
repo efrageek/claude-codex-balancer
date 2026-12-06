@@ -1,18 +1,23 @@
 import { read, update } from 'claude-code'
-import type { EngineInterface, Register, ToolCallResult } from 'claude-code'
+import type { EngineInterface, PluginState, Register, ToolCallResult } from 'claude-code'
 
-import type { CodexJob, CodexModel, Mode, Win } from '../types'
-import { MODES, bar, decide, isMode, modeNote, parseCodexCredits, parseCodexLimits, policyText, pressure, reviewStep, shortWindow, until } from './policy'
-import type { Roles } from './policy'
+import type { CodexJob, CodexModel, Mode, Picked, Win } from '../types'
+import { MODES, bar, decide, isMode, modeNote, parseCodexCredits, parseCodexLimits, policyText, pressure, readPick, resolvePick, reviewStep, shortWindow, until } from './policy'
+import type { Roles, Source } from './policy'
 import { MAX_MD, parseRollout, rolloutMeta, trimParts } from './rollout'
 import { TIERS, capEffort, codexCommand, codexProcessPattern, fitEffort, homeRisk, isCodexCommand, isInside, isTier, pickTier, stalledFor } from './codex'
 import type { Parsed } from './rollout'
 
 type $ = EngineInterface
+type Globals = PluginState['balancer']['globals']
 
 const modeRef = { plugin: 'balancer', key: 'mode' } as const
 const modelRef = { plugin: 'balancer', key: 'codexModel' } as const
 const effortRef = { plugin: 'balancer', key: 'codexEffort' } as const
+const modeAtRef = { plugin: 'balancer', key: 'modeAt' } as const
+const modelAtRef = { plugin: 'balancer', key: 'codexModelAt' } as const
+const effortAtRef = { plugin: 'balancer', key: 'codexEffortAt' } as const
+const globalsRef = { plugin: 'balancer', key: 'globals' } as const
 const claudeRef = { plugin: 'balancer', key: 'claude' } as const
 const codexRef = { plugin: 'balancer', key: 'codex' } as const
 const codexAtRef = { plugin: 'balancer', key: 'codexReadAt' } as const
@@ -36,6 +41,12 @@ let roles: Roles
 let codexInstructions = ''
 let home = ''
 let codexCheckedAt = 0
+let globalsJSON = ''
+const isModel = (v: unknown): v is string => typeof v === 'string' && /^[\w.-]*$/.test(v) && !v.startsWith('-')
+const isEffort = (v: unknown): v is string => typeof v === 'string' && EFFORTS.includes(v)
+const isPerson = (e: { origin?: unknown }) => ['composer', 'bridge'].includes((e.origin as { kind?: string } | undefined)?.kind ?? '')
+const PERSON_ONLY = 'balancer: only the person at the prompt can change a setting for all sessions.'
+const SAVE_FAILED = 'balancer: could not save the setting for all sessions.'
 // Render-side caches: a ui.render hook may not write $.state, so these live in the module.
 const rolloutOf = new Map<string, string>()
 const parsedOf = new Map<string, { mtimeMs: number; r: Parsed }>()
@@ -56,16 +67,78 @@ async function homeDir($: $) {
   return home
 }
 
-async function current($: $) {
-  const mode = (await $.state.get(modeRef)).value
-  const model = (await $.state.get(modelRef)).value
-  const effort = (await $.state.get(effortRef)).value
+async function syncGlobals($: $): Promise<Globals | undefined> {
+  try {
+    const [mode, model, effort] = await Promise.all([
+      $.store.get('all.mode'), $.store.get('all.codexModel'), $.store.get('all.codexEffort'),
+    ])
+    const globals = { mode: readPick(mode, isMode), codexModel: readPick(model, isModel), codexEffort: readPick(effort, isEffort) }
+    const json = JSON.stringify(globals)
+    if (json !== globalsJSON) {
+      await $.state.set(globalsRef, globals)
+      globalsJSON = json
+    }
+    return globals
+  } catch {
+    return undefined
+  }
+}
+
+async function pin<T extends string>($: $, field: keyof Globals, value: T): Promise<Picked<T>> {
+  const at = await $.clock.now()
+  if (field === 'mode') {
+    await $.state.set(modeRef, value as Mode)
+    await $.state.set(modeAtRef, at)
+  } else if (field === 'codexModel') {
+    await $.state.set(modelRef, value)
+    await $.state.set(modelAtRef, at)
+  } else {
+    await $.state.set(effortRef, value)
+    await $.state.set(effortAtRef, at)
+  }
+  return { value, at }
+}
+
+async function setAll($: $, field: keyof Globals, value: string | undefined) {
+  const at = await $.clock.now()
+  await $.store.set(`all.${field}`, value === undefined ? { at } : { value, at })
+  return syncGlobals($)
+}
+
+async function follow($: $, fields: (keyof Globals)[]): Promise<Globals> {
+  const picks: Globals = {}
+  for (const field of fields) {
+    if (field === 'mode') await $.state.set(modeAtRef, -1)
+    else if (field === 'codexModel') await $.state.set(modelAtRef, -1)
+    else await $.state.set(effortAtRef, -1)
+    picks[field] = { at: -1 }
+  }
+  return picks
+}
+
+const codexSource = (...sources: Source[]): Source => sources.includes('session') ? 'session' : sources.includes('all') ? 'all' : 'default'
+
+async function current($: $, globals?: Globals, picks?: Globals) {
+  globals = globals ?? (await read($, globalsRef)) ?? {}
+  const mode = picks?.mode ?? { value: await read($, modeRef), at: (await read($, modeAtRef)) ?? 0 }
+  const model = picks?.codexModel ?? { value: await read($, modelRef), at: (await read($, modelAtRef)) ?? 0 }
+  const effort = picks?.codexEffort ?? { value: await read($, effortRef), at: (await read($, effortAtRef)) ?? 0 }
+  const pick = <T,>(p: Picked<T>) => p.at < 0 || p.value === undefined ? undefined : p
+  const modelFallback = defaults.model || (await read($, modelsRef))?.[0]?.slug || ''
+  const m = resolvePick(pick(mode), globals.mode, defaults.mode)
+  const x = resolvePick(pick(model), globals.codexModel, modelFallback)
+  const f = resolvePick(pick(effort), globals.codexEffort, defaults.effort)
   const claude = (await $.state.get(claudeRef)).value
   const codex = (await $.state.get(codexRef)).value
   return {
-    mode: mode ?? defaults.mode,
-    model: model || defaults.model || (await $.state.get(modelsRef)).value?.[0]?.slug || '',
-    effort: effort ?? defaults.effort,
+    mode: m.value,
+    model: x.value || modelFallback,
+    effort: f.value,
+    modeSource: m.source,
+    modelSource: x.source,
+    effortSource: f.source,
+    codexSource: codexSource(x.source, f.source),
+    globals,
     claude: claude ?? [],
     codex: codex ?? [],
   }
@@ -119,11 +192,11 @@ async function readClaudeQuota($: $, rateLimits?: Win[]) {
     )
 }
 
-async function status($: $) {
-  const c = await current($)
+async function status($: $, settings?: Awaited<ReturnType<typeof current>>) {
+  const c = settings ?? await current($, await syncGlobals($))
   const d = decide(c.mode, c.claude, c.codex, await $.clock.now())
   const fmt = (ws: Win[]) => ws.map(w => `${shortWindow(w.kind)} ${w.percentUsed}%`).join(', ') || 'no reading'
-  return `balance ${c.mode}${c.mode === 'auto' ? ` → ${d.mode} (${d.why})` : ''} · codex ${c.model || 'default'}/${c.effort} · Claude ${fmt(c.claude)} · Codex ${fmt(c.codex)}`
+  return `balance ${c.mode} (${c.modeSource})${c.mode === 'auto' ? ` → ${d.mode} (${d.why})` : ''} · codex ${c.model || 'default'}/${c.effort} (${c.codexSource}) · Claude ${fmt(c.claude)} · Codex ${fmt(c.codex)}`
 }
 
 async function effortsFor($: $, model: string) {
@@ -263,7 +336,7 @@ async function runCodex($: $, e: { tool_use_id?: string; agentId?: string }): Pr
       writableDirs.push(r)
     }
   }
-  const c = await current($)
+  const c = await current($, await syncGlobals($))
   const model = input.codex_model || c.model
   const cappedEffort = capEffort(input.codex_effort, c.effort, EFFORTS)
   const capped = input.codex_effort && cappedEffort !== input.codex_effort ? ` (asked for ${input.codex_effort}; effort capped at ${cappedEffort} by the band)` : ''
@@ -337,8 +410,8 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     const started = await next(e)
-    await $.command.register({ name: 'balance', description: 'Balance mode: /balance [off|auto|light|medium|full]' })
-    await $.command.register({ name: 'codex', description: 'Codex model and effort for this session: /codex [model] [effort]' })
+    await $.command.register({ name: 'balance', description: 'Balance mode: /balance [mode] [all] | follow | reset all' })
+    await $.command.register({ name: 'codex', description: 'Codex model and effort: /codex [model] [effort] [all] | follow | reset all' })
     await $.command.register({ name: 'codex-log', description: 'Show the transcript of the latest Codex job in a pane' })
     await $.command.register({ name: 'codex-trust', description: 'Codex tier for this session: /codex-trust [safe|full]' })
     await $.tool.register({
@@ -370,10 +443,13 @@ export const register: Register = (on, options) => {
       if (isAllDone || !(await $.ui.panes()).some(p => p.id === PANE)) return
       await update($, tickRef, n => (n ?? 0) + 1)
     })
-    $.clock.every(60_000, () => checkStalls($).catch(() => {}))
+    $.clock.every(60_000, async () => {
+      await syncGlobals($)
+      await checkStalls($).catch(() => {})
+    })
     // The band's size is a preference: kept across sessions.
-    await $.state.set(compactRef, (await $.store.get('isCompact')) === true)
-    await Promise.all([loadModels($), readCodexQuota($).catch(() => {}), readClaudeQuota($).catch(() => {})])
+    await $.state.set(compactRef, (await $.store.get('isCompact').catch(() => undefined)) === true)
+    await Promise.all([syncGlobals($), loadModels($), readCodexQuota($).catch(() => {}), readClaudeQuota($).catch(() => {})])
     return started
   })
 
@@ -383,6 +459,7 @@ export const register: Register = (on, options) => {
   })
 
   on('turn.complete', async ($, e, next) => {
+    await syncGlobals($)
     if ((await $.clock.now()) - codexCheckedAt > CODEX_CHECK_MS) void readCodexQuota($).catch(() => {})
     return next(e)
   })
@@ -400,17 +477,17 @@ export const register: Register = (on, options) => {
   })
 
   on('prompt.submit', async ($, e, next) => {
-    const c = await current($)
+    const c = await current($, await syncGlobals($))
     const d = decide(c.mode, c.claude, c.codex, await $.clock.now())
     const note = modeNote(c.mode, d, c.model, c.effort)
     return next({ ...e, context: [...(e.context ?? []), note] })
   }).catch(($, e, next) => next(e))
 
   on('agent.spawn', async ($, e, next) => {
-    if ((await current($)).mode === 'off') return next(e)
+    const c = await current($, await syncGlobals($))
+    if (c.mode === 'off') return next(e)
     if (e.subagentType === 'Explore' || (roles.exploreAgent && e.subagentType === roles.exploreAgent)) return next({ ...e, model: 'haiku' })
     if (roles.codeAgent && e.subagentType === roles.codeAgent && !e.description.startsWith('[non-code]')) {
-      const c = await current($)
       if (decide(c.mode, c.claude, c.codex, await $.clock.now()).mode === 'full') {
         return {
           deny: `balancer: mode full sends code tasks to Codex (${TOOL}). If this task is not code (client copy, needs MCP or live context), launch ${roles.codeAgent} again with a description starting "[non-code]".`,
@@ -455,30 +532,81 @@ export const register: Register = (on, options) => {
   })
 
   on('command.run', { command: 'balance' }, async ($, e) => {
-    const arg = e.args.trim()
-    if (isMode(arg)) await $.state.set(modeRef, arg)
-    else if (arg) return { text: `Unknown mode "${arg}". Use one of: ${MODES.join(', ')}.` }
-    return { text: await status($) }
+    const words = e.args.trim().split(/\s+/).filter(Boolean)
+    const all = words.at(-1) === 'all'
+    if (all && !isPerson(e)) return { text: PERSON_ONLY }
+    const c = await current($, await syncGlobals($))
+    const [arg] = words
+    if (!arg) return { text: await status($, c) }
+    if (arg === 'follow' && words.length === 1)
+      return { text: await status($, await current($, c.globals, await follow($, ['mode']))) }
+    if ((arg === 'all' && words.length === 1) || (all && words.length === 2 && (isMode(arg) || arg === 'reset'))) {
+      try {
+        const globals = await setAll($, 'mode', arg === 'reset' ? undefined : isMode(arg) ? arg : c.mode)
+        return { text: await status($, await current($, globals)) }
+      } catch {
+        return { text: SAVE_FAILED }
+      }
+    }
+    if (words.length === 1 && isMode(arg)) {
+      const mode = await pin($, 'mode', arg)
+      return { text: await status($, await current($, c.globals, { mode })) }
+    }
+    if ((words.length === 1 || (words.length === 2 && all)) && !['all', 'follow', 'reset'].includes(arg) && !isMode(arg))
+      return { text: `Unknown mode "${arg}". Use one of: ${MODES.join(', ')}.` }
+    return { text: 'Use /balance [mode] [all], /balance follow, or /balance reset all.' }
   })
 
   on('command.run', { command: 'codex' }, async ($, e) => {
     const words = e.args.trim().split(/\s+/).filter(Boolean)
+    const all = words.at(-1) === 'all'
+    if (all && !isPerson(e)) return { text: PERSON_ONLY }
+    if (all) words.pop()
+    const c = await current($, await syncGlobals($))
+    if (words[0] === 'follow' && words.length === 1 && !all)
+      return { text: await status($, await current($, c.globals, await follow($, ['codexModel', 'codexEffort']))) }
+    if (words[0] === 'reset' && words.length === 1 && all) {
+      try {
+        await setAll($, 'codexModel', undefined)
+        const globals = await setAll($, 'codexEffort', undefined)
+        return { text: await status($, await current($, globals)) }
+      } catch {
+        return { text: SAVE_FAILED }
+      }
+    }
+    if (words.some(w => ['all', 'follow', 'reset'].includes(w)))
+      return { text: 'Use /codex [model] [effort] [all], /codex follow, or /codex reset all.' }
     // A lone effort word ("/codex high") changes the effort, not the model.
     const effort = words.find(w => EFFORTS.includes(w))
     const model = words.find(w => !EFFORTS.includes(w))
-    if (model?.startsWith('-')) return { text: 'Model must be a slug from your Codex model list.' }
-    if (model) await $.state.set(modelRef, model)
-    const c = await current($)
+    if (model && !isModel(model)) return { text: 'Model must be a slug from your Codex model list.' }
+    const selected = model ?? c.model
     const requested = effort ?? c.effort
-    const efforts = await effortsFor($, c.model)
+    const efforts = await effortsFor($, selected)
     const fit = fitEffort(requested, efforts, EFFORTS)
     const chosen = fit ?? EFFORTS.find(l => efforts.includes(l))
-    if (!chosen) return { text: `${c.model || 'default'} has no supported effort. Choose another model.` }
-    if (effort || chosen !== c.effort) await $.state.set(effortRef, chosen)
-    if (chosen !== requested) {
-      return { text: `${c.model || 'default'} has no ${requested}; effort set to ${chosen}${fit ? '' : ' (lowest supported level)'}. ${await status($)}` }
+    if (!chosen) return { text: `${selected || 'default'} has no supported effort. Choose another model.` }
+    let updated = c
+    if (all) {
+      try {
+        let globals = await setAll($, 'codexEffort', chosen)
+        // A fallback model stays a fallback: making it global would freeze the configured default for everyone.
+        if (model || c.modelSource !== 'default') globals = await setAll($, 'codexModel', selected)
+        updated = await current($, globals)
+      } catch {
+        return { text: SAVE_FAILED }
+      }
+    } else {
+      const picks: Globals = {}
+      if (model) picks.codexModel = await pin($, 'codexModel', model)
+      // A bare /codex only reports the fit (jobs fit again at run time): pinning here would outrank a newer global.
+      if (effort || (model && chosen !== c.effort)) picks.codexEffort = await pin($, 'codexEffort', chosen)
+      updated = await current($, c.globals, picks)
     }
-    return { text: await status($) }
+    if (chosen !== requested) {
+      return { text: `${selected || 'default'} has no ${requested}; effort set to ${chosen}${fit ? '' : ' (lowest supported level)'}. ${await status($, updated)}` }
+    }
+    return { text: await status($, updated) }
   })
 
   on('command.run', { command: 'codex-log' }, async $ => {
@@ -589,22 +717,28 @@ export const register: Register = (on, options) => {
       <Box flexDirection="column">
         <Box justifyContent="space-between">
           <Box flexWrap="wrap" columnGap={1}>
-            <Text dimColor>balance</Text>
+            <Text dimColor>{c.modeSource === 'default' ? 'balance' : `balance·${c.modeSource}`}</Text>
             {MODES.map(m => (
               <Button
                 key={`mode-${m}`}
                 label={m}
                 variant={m === c.mode ? 'primary' : 'secondary'}
-                onPress={() => $.state.set(modeRef, m)}
+                onPress={() => pin($, 'mode', m)}
               />
             ))}
-            <Text dimColor>│ codex</Text>
+            {c.modeSource === 'session' && c.globals.mode?.value !== c.mode && (
+              <Button key="mode-set-all" label="set all" onPress={() => setAll($, 'mode', c.mode).catch(() => $.ui.toast(SAVE_FAILED))} />
+            )}
+            {c.modeSource === 'session' && c.globals.mode?.value !== undefined && (
+              <Button key="mode-use-all" label="use all" onPress={() => follow($, ['mode'])} />
+            )}
+            <Text dimColor>{c.codexSource === 'default' ? '│ codex' : `│ codex·${c.codexSource}`}</Text>
             {Select ? (
               <Select
                 key="codex-model"
                 value={c.model}
                 options={(models.length ? models.map(m => m.slug) : [c.model]).map(v => ({ value: v, label: v || 'default' }))}
-                onSelect={v => $.state.set(modelRef, v)}
+                onSelect={v => pin($, 'codexModel', v)}
               />
             ) : (
               <Text>{c.model || 'default'}</Text>
@@ -614,10 +748,23 @@ export const register: Register = (on, options) => {
                 key="codex-effort"
                 value={c.effort}
                 options={efforts.map(v => ({ value: v }))}
-                onSelect={v => $.state.set(effortRef, v)}
+                onSelect={v => pin($, 'codexEffort', v)}
               />
             ) : (
               <Text>{c.effort}</Text>
+            )}
+            {c.codexSource === 'session' && ((c.modelSource !== 'default' && c.globals.codexModel?.value !== c.model) || c.globals.codexEffort?.value !== c.effort) && (
+              <Button key="codex-set-all" label="set all" onPress={async () => {
+                try {
+                  await setAll($, 'codexEffort', c.effort)
+                  if (c.modelSource !== 'default') await setAll($, 'codexModel', c.model)
+                } catch {
+                  $.ui.toast(SAVE_FAILED)
+                }
+              }} />
+            )}
+            {c.codexSource === 'session' && (c.globals.codexModel?.value !== undefined || c.globals.codexEffort?.value !== undefined) && (
+              <Button key="codex-use-all" label="use all" onPress={() => follow($, ['codexModel', 'codexEffort'])} />
             )}
             <Button
               key="codex-trust"

@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 
 - `AGENTS.md` with conventions for contributors and coding agents.
+- Settings for every session at once: `/balance <mode> all` and `/codex [model] [effort] all` change mode, model and effort in all sessions, including open ones. `/balance all` and `/codex all` copy this session's values; `follow` makes a session use the shared values again; `reset all` goes back to the plugin config.
+- The band shows where mode and Codex settings come from (`balance·all`, `codex·session`) and offers `set all` and `use all` buttons.
+
+### Changed
+
+- The newest pick now wins: a change for all sessions overrides older picks you made in a single session, and a later pick in a session overrides the shared value there. Only the person at the prompt or a band press can change the shared values; the Codex tier stays per session and is never saved.
+- A bare `/codex` no longer saves a fitted effort for the session; it only reports it, and jobs still fit the effort when they start.
 
 ## [0.2.0] - 2026-11-10
 

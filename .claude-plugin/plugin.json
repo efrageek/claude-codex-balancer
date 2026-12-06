@@ -12,20 +12,20 @@
     "mode": {
       "type": "string",
       "title": "Default balance mode",
-      "description": "off: no routing, the mod only shows quotas and runs Codex when asked. auto: by quota pace. light: Claude first, Codex for bounded code tasks. medium: code split by quota. full: Codex for all code, Claude orchestrates and reviews.",
+      "description": "off: no routing, the mod only shows quotas and runs Codex when asked. auto: by quota pace. light: Claude first, Codex for bounded code tasks. medium: code split by quota. full: Codex for all code, Claude orchestrates and reviews. Used when neither this session nor /balance <mode> all has set a mode.",
       "options": ["off", "auto", "light", "medium", "full"],
       "default": "light"
     },
     "codexModel": {
       "type": "string",
       "title": "Default Codex model",
-      "description": "A model slug; empty uses the first model your Codex lists in ~/.codex/models_cache.json.",
+      "description": "A model slug; empty uses the first model your Codex lists in ~/.codex/models_cache.json. Used when neither this session nor /codex <model> all has set a model.",
       "default": ""
     },
     "codexEffort": {
       "type": "string",
       "title": "Default Codex reasoning effort",
-      "description": "low to ultra; not every model supports max or ultra.",
+      "description": "low to ultra; not every model supports max or ultra. Used when neither this session nor /codex <effort> all has set an effort.",
       "options": ["low", "medium", "high", "xhigh", "max", "ultra"],
       "default": "xhigh"
     },

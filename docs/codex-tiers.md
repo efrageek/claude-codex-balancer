@@ -7,7 +7,7 @@ Every `codex_run` job runs in Codex's `workspace-write` sandbox. Nothing ever pa
 | `safe` (default) | `--ignore-user-config`: none of your Codex plugins, MCP servers or hooks, and no network. It writes only in `dir`, which must sit inside the session's folder (a worktree works), even after `full` is unlocked. | the default; the model can also pick it for one job while `full` is on |
 | `full` | your whole Codex config (plugins, MCP servers, hooks), plus optional `network: true` and `writable_dirs`, and a `dir` outside the session's folder (within the limits below) | you, for this session only, with `/codex-trust full` or the `tier:` button in the band; then it is the default for new jobs |
 
-While `full` is off, the model asks you for it when a task needs it and tells you why; it cannot switch it on. `/codex-trust full` only works when typed at the prompt, not when it arrives as a relayed message. The unlock is not saved, so each session starts in `safe`.
+While `full` is off, the model asks you for it when a task needs it and tells you why; it cannot switch it on. `/codex-trust full` only works when typed at the prompt, not when it arrives as a relayed message. The unlock is not saved, so each session starts in `safe`, and it is never shared: `/balance … all` and `/codex … all` change mode, model and effort for every session, never the tier.
 
 In `full`, `writable_dirs`, and a `dir` outside the session's folder, may not be `/`, your home folder (or anything holding it), or anything inside a hidden folder directly in your home (like `~/.ssh` or `~/.config`); a writable dir must also be a directory, not a file. In `safe`, `writable_dirs` and `network` are ignored, and the tool result says so.
 

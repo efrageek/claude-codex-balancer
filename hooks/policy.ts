@@ -1,4 +1,4 @@
-import type { Mode, Win } from '../types'
+import type { Mode, Picked, Win } from '../types'
 
 export const MODES: readonly Mode[] = ['off', 'auto', 'light', 'medium', 'full']
 const CLAUDE_WINDOW_MINUTES: Record<string, number> = { five_hour: 300, seven_day: 10080 }
@@ -7,6 +7,23 @@ export type Fixed = Exclude<Mode, 'auto' | 'off'>
 export type Decision = { mode: Fixed | 'off'; why: string }
 
 export const isMode = (s: unknown): s is Mode => MODES.includes(s as Mode)
+
+export type Source = 'session' | 'all' | 'default'
+
+export function resolvePick<T>(session: Picked<T> | undefined, global: Picked<T> | undefined, fallback: T): { value: T; source: Source } {
+  const isGlobal = global !== undefined && (session === undefined || global.at >= session.at)
+  const pick = isGlobal ? global : session
+  return pick?.value === undefined
+    ? { value: fallback, source: 'default' }
+    : { value: pick.value, source: isGlobal ? 'all' : 'session' }
+}
+
+export function readPick<T>(raw: unknown, isValid: (v: unknown) => v is T): Picked<T> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const pick = raw as Picked<unknown>
+  if (!Number.isFinite(pick.at) || ('value' in pick && !isValid(pick.value))) return undefined
+  return 'value' in pick ? { value: pick.value as T, at: pick.at } : { at: pick.at }
+}
 
 const minutesOf = (w: Win) => w.minutes ?? CLAUDE_WINDOW_MINUTES[w.kind]
 
