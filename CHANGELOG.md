@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - `AGENTS.md` with conventions for contributors and coding agents.
 
+### Changed
+
+- CI and releases now test on Claude Code 2.1.322 instead of 2.1.300; the README names it as the tested version.
+
 ## [0.2.0] - 2026-11-10
 
 ### Added

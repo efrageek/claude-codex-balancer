@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      - run: npm install -g @anthropic-ai/claude-code@2.1.300
+      - run: npm install -g @anthropic-ai/claude-code@2.1.322
       # Plugin code runs here, so this step gets no token.
       - run: claude plugin validate . && claude plugin test .
       - name: Release

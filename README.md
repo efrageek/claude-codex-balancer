@@ -100,7 +100,7 @@ echo '{"exploreAgent":"explorer","codeAgent":"coder","planAgent":"architect","re
 
 ## Requirements
 
-- Claude Code with mod (hooks module) support, tested on 2.1.300.
+- Claude Code with mod (hooks module) support, tested on 2.1.322.
 - Codex CLI installed and logged in. Quotas are read from `~/.codex/sessions/**/*.jsonl` and models from `~/.codex/models_cache.json`.
 - macOS or Linux (it calls `pgrep`, `head` and `tail`). Windows is untested.
 
