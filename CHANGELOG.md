@@ -13,6 +13,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - CI and releases now test on Claude Code 2.1.322 instead of 2.1.300; the README names it as the tested version.
 
+### Security
+
+- Typing "Run, don't ask again this session" under "Other" in a `full` job's confirmation no longer starts the job and stops the confirmation for later `safe` jobs; it refuses the job.
+
 ## [0.2.0] - 2026-11-10
 
 ### Added

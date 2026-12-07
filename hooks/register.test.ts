@@ -422,6 +422,28 @@ test('confirmation offers no change when the only model supports just one effort
   expect(calls.options).toEqual([['Run', RUN_ALWAYS, 'Cancel']])
 })
 
+test('a change option typed when it was not offered refuses the job', async ($, on) => {
+  const calls = jobMocks(on, {}, { Codex: CHANGE })
+  on('state.get', { plugin: 'balancer', key: 'models' }, () => ({ value: { value: [{ slug: 'm1', efforts: ['low'] }], version: 1 } }))
+  const r = await $.tool.call({ tool: TOOL, dir: '/w/repo' } as never)
+  expect(r.deny ?? r.text).toContain('not confirmed')
+  expect(calls.commands).toEqual([])
+})
+
+test("\"don't ask again\" typed in a full confirmation refuses the job and keeps safe jobs asking", async ($, on) => {
+  const answers = { Codex: RUN_ALWAYS }
+  const calls = jobMocks(on, {}, answers)
+  await $.command.run({ command: 'codex-trust', args: 'full', origin: { kind: 'composer' } } as never)
+  const r = await $.tool.call({ tool: TOOL, dir: '/w/repo' } as never)
+  expect(r.deny ?? r.text).toContain('not confirmed')
+  expect(calls.commands).toEqual([])
+  answers.Codex = 'Run'
+  const safe = await $.tool.call({ tool: TOOL, dir: '/w/repo', capabilities: 'safe' } as never)
+  expect(safe.deny).toBe(undefined)
+  expect(calls.questions.length).toBe(2)
+  expect(calls.questions[1]).toContain('safe tier')
+})
+
 test('without a model list confirmation asks only for effort', async ($, on) => {
   const calls = jobMocks(on, {}, { Codex: CHANGE, Effort: 'low' })
   const r = await $.tool.call({ tool: TOOL, dir: '/w/repo' } as never)
