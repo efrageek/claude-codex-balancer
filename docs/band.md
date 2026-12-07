@@ -30,7 +30,7 @@ In every mode except `off`, exploration, scouting and data handling go to your `
 - **Model** (`gpt-6.1-sol ▾`): the Codex model every `codex_run` job uses by default. The list comes from the models your Codex account can see (`~/.codex/models_cache.json`).
 - **Effort** (`xhigh ▾`): Codex's reasoning effort, from `low` to `ultra`. Only the levels the chosen model supports are offered. Higher effort thinks longer and spends more Codex quota per job.
 
-The orchestrator can still pick another model for a single job when a task clearly needs it. Effort is different: the band's effort is a ceiling. The orchestrator may lower it for a small job (a trivial edit at `low`), but a higher request is capped to the band's level and the tool result says so. If the model does not support the band's effort, the job uses the highest level the model supports below it. `/codex [model] [effort]` does the same as the pickers; `/codex high` changes only the effort.
+The orchestrator can still pick another model for a single job when a task clearly needs it. Effort is different: the band's effort is a ceiling. The orchestrator may lower it for a small job (a trivial edit at `low`), but a higher request is capped to the band's level and the tool result says so. The ceiling binds the orchestrator, not you: "Change model or effort" in the job's confirmation can pick a higher level for that one job (see [Confirming jobs](codex-tiers.md#confirming-jobs)). If the model does not support the band's effort, the job uses the highest level the model supports below it. `/codex [model] [effort]` does the same as the pickers; `/codex high` changes only the effort.
 
 ## `tier:` button: what Codex may touch
 

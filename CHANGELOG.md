@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 
 - `AGENTS.md` with conventions for contributors and coding agents.
+- "Change model or effort" in the Codex job confirmation: pick the model and reasoning effort for that one job, without sending the prompt again. The band and session settings don't change.
 
 ### Changed
 
