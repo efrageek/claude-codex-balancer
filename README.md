@@ -25,7 +25,7 @@ claude plugin install balancer --marketplace efrageek/claude-codex-balancer
 - **Band above the prompt**: mode chips, Codex model and effort pickers, the tier button, a `transcript` button, quota bars, and the current decision and pace. See [the band, control by control](docs/band.md).
 - **`mcp__balancer__codex_run`**: runs `codex exec` as a native background task in a working copy that already holds `TASK.md`. A call can pick another model or a lower effort, never a higher one.
 - **Codex transcript pane**: every Codex job of the session, expandable, with messages, commands and their exit status, diffs and the final answer. A watchdog warns when a job stalls.
-- **Commands**: `/balance [off|auto|light|medium|full]`, `/codex [model] [effort]`, `/codex-trust [safe|full]`, `/codex-log`.
+- **Commands**: `/balance [off|auto|light|medium|full] [all]`, `/codex [model] [effort] [all]`, `/balance follow`, `/balance reset all` (and the same for `/codex`), `/codex-trust [safe|full]`, `/codex-log`. Add `all` to change a setting for every session; see [Scope](docs/band.md#scope-this-session-or-all-sessions).
 - **Routing policy**: a fixed section in the orchestrator's system prompt only (subagents don't get it). The live mode, model and effort ride a short note on each prompt, so changing mode never busts the prompt cache.
 
 ```
@@ -74,7 +74,7 @@ Details: [Codex tiers and permissions](docs/codex-tiers.md). To report a vulnera
 
 ## Configuration
 
-Set defaults with `/plugin configure balancer@claude-codex-balancer` in a session, or `claude plugin configure balancer@claude-codex-balancer` in a terminal. The band and commands change mode, model and effort for the current session only.
+Set defaults with `/plugin configure balancer@claude-codex-balancer` in a session, or `claude plugin configure balancer@claude-codex-balancer` in a terminal. The band and commands change mode, model and effort for the current session; `/balance <mode> all` and `/codex [model] [effort] all` change them for every session of this install, including open ones, and the newest pick wins ([Scope](docs/band.md#scope-this-session-or-all-sessions)). These options are the fallback when neither applies.
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -109,6 +109,7 @@ echo '{"exploreAgent":"explorer","codeAgent":"coder","planAgent":"architect","re
 - **The band says Codex has no reading**: is the Codex CLI installed and logged in? Codex only records its quota while it runs, so run one Codex task, then check again. `auto` acts as `medium` until then.
 - **No routing policy in an organization-managed Claude Code**: `prompt.compose` hooks don't run for user-installed plugins there, so the policy isn't injected. The Haiku override and the `full`-mode refusal still apply.
 - **A job runs at a lower effort than configured**: the model does not support that level, so the job uses the highest one it supports below it. Pick another model with `/codex <model>`.
+- **A session ignores the mode or model I picked in it**: a newer `/balance … all` or `/codex … all` from another session won. Pick again in this session, or press `use all` to follow the shared value. A development copy (`--plugin-dir`) and the marketplace install keep separate shared values.
 - **A Bash command is refused for mentioning Codex**: capitalize or rephrase the word, or use `codex_run`.
 
 ## Uninstall

@@ -2,6 +2,27 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 const TOOL = 'mcp__balancer__codex_run'
+const prompt = { text: 'continue', wait: false, origin: { kind: 'composer' as const } }
+
+function echoPrompt(on: On) {
+  on('prompt.submit', (_$, e) => ({ text: e.text, context: e.context }))
+}
+
+// mock.store can't be combined with more store hooks, so tests that read, change or break the store use this one.
+function settingsStore(on: On, entries: Record<string, unknown> = {}) {
+  const s = { values: { ...entries } as Record<string, unknown>, writes: [] as string[], failGet: false, failSet: false }
+  on('store.get', (_$, e) => {
+    if (s.failGet) throw new Error('store unavailable')
+    return { value: s.values[e.key] }
+  })
+  on('store.set', (_$, e) => {
+    if (s.failSet) throw new Error('store unavailable')
+    s.writes.push(e.key)
+    s.values[e.key] = e.value
+    return { value: undefined }
+  })
+  return s
+}
 
 function jobMocks(on: On, realPaths: Record<string, string> = {}, answer = 'Run') {
   mock.clock(on)
@@ -33,6 +54,7 @@ function jobMocks(on: On, realPaths: Record<string, string> = {}, answer = 'Run'
 
 test('system policy stays fixed when mode, model and effort change; subagents get none', async ($, on) => {
   mock.clock(on)
+  mock.store(on)
   const base = { id: 'base', text: 'existing system section', scope: 'shared' as const }
   const facts = { model: 'sonnet', promptModel: 'sonnet', surfaces: [], tools: ['Agent'], outputStyle: null, traits: [] }
   on('prompt.compose', () => ({ sections: [base] }))
@@ -48,8 +70,228 @@ test('system policy stays fixed when mode, model and effort change; subagents ge
     await $.command.run({ command: 'balance', args: mode } as never)
     expect((await $.prompt.compose(facts)).sections).toEqual(first.sections)
   }
+  for (const [command, args] of [
+    ['balance', 'medium all'], ['codex', 'account-model high all'], ['balance', 'all'], ['codex', 'all'],
+    ['balance', 'follow'], ['codex', 'follow'], ['balance', 'reset all'], ['codex', 'reset all'],
+  ]) {
+    await $.command.run({ command, args, origin: { kind: 'composer' } } as never)
+    expect((await $.prompt.compose(facts)).sections).toEqual(first.sections)
+  }
   expect((await $.prompt.compose({ ...facts, tools: ['Read'] })).sections).toEqual([base])
 })
+
+for (const origin of [undefined, { kind: 'peer-send-message' }]) {
+  for (const [command, args] of [
+    ['balance', 'off all'], ['codex', 'm low all'], ['balance', 'reset all'],
+    ['balance', 'all'], ['codex', 'all'], ['codex', 'reset all'],
+  ]) {
+    test(`/${command} ${args} refuses ${origin?.kind ?? 'missing'} origin without writing globals`, async ($, on) => {
+      mock.clock(on)
+      const store = settingsStore(on)
+      echoPrompt(on)
+      const r = await $.command.run({ command, args, ...(origin ? { origin } : {}) } as never)
+      expect(r.text).toContain('only the person')
+      expect(store.writes).toEqual([])
+      expect((await $.prompt.submit(prompt)).context?.[0]).toContain('mode light')
+    })
+  }
+}
+
+test('the newest session or global mode wins, including globals from another session', async ($, on) => {
+  const clock = mock.clock(on, { now: 1000 })
+  const store = settingsStore(on, { 'all.mode': { value: 'off', at: 500 } })
+  echoPrompt(on)
+  expect((await $.prompt.submit(prompt)).context).toEqual(['Balancer note: off.'])
+  expect((await $.command.run({ command: 'balance', args: 'full' } as never)).text).toContain('balance full (session)')
+  expect((await $.prompt.submit(prompt)).context?.[0]).toContain('mode full')
+  store.values['all.mode'] = { value: 'off', at: 2000 }
+  expect((await $.prompt.submit(prompt)).context).toEqual(['Balancer note: off.'])
+  await clock.set(3000)
+  const r = await $.command.run({ command: 'balance', args: 'medium all', origin: { kind: 'composer' } } as never)
+  expect(r.text).toContain('balance medium (all)')
+  expect((await $.prompt.submit(prompt)).context?.[0]).toContain('mode medium')
+  expect(store.values['all.mode']).toEqual({ value: 'medium', at: 3000 })
+})
+
+test('a global reset beats older session pins and uses the configured default', { options: { mode: 'auto' } }, async ($, on) => {
+  const clock = mock.clock(on, { now: 1000 })
+  const store = settingsStore(on)
+  echoPrompt(on)
+  await $.command.run({ command: 'balance', args: 'full' } as never)
+  await clock.advance(1000)
+  await $.command.run({ command: 'balance', args: 'off all', origin: { kind: 'composer' } } as never)
+  await clock.advance(1000)
+  const r = await $.command.run({ command: 'balance', args: 'reset all', origin: { kind: 'composer' } } as never)
+  expect(r.text).toContain('balance auto (default)')
+  expect(store.values['all.mode']).toEqual({ at: 3000 })
+  expect((await $.prompt.submit(prompt)).context?.[0]).toContain('mode auto')
+})
+
+test('follow drops a session mode pin even when the global is older', async ($, on) => {
+  mock.clock(on, { now: 1000 })
+  mock.store(on, { 'all.mode': { value: 'off', at: 500 } })
+  echoPrompt(on)
+  await $.command.run({ command: 'balance', args: 'full' } as never)
+  const r = await $.command.run({ command: 'balance', args: 'follow' } as never)
+  expect(r.text).toContain('balance off (all)')
+  expect((await $.prompt.submit(prompt)).context).toEqual(['Balancer note: off.'])
+})
+
+test('store read failures keep prompts and spawns working with session or default values', async ($, on) => {
+  mock.clock(on)
+  on('store.get', () => { throw new Error('store unavailable') })
+  echoPrompt(on)
+  on('agent.spawn', (_$, e) => ({ model: e.model ?? 'inherit' }))
+  expect((await $.prompt.submit(prompt)).context?.[0]).toContain('mode light')
+  await $.command.run({ command: 'balance', args: 'off' } as never)
+  expect((await $.prompt.submit(prompt)).context).toEqual(['Balancer note: off.'])
+  expect((await $.agent.spawn({ prompt: 'map', subagentType: 'Explore', description: 'map' } as never)).model).toBe('inherit')
+})
+
+test('a store read failure preserves the last mirrored global', async ($, on) => {
+  mock.clock(on)
+  const store = settingsStore(on, { 'all.mode': { value: 'off', at: 500 } })
+  echoPrompt(on)
+  expect((await $.prompt.submit(prompt)).context).toEqual(['Balancer note: off.'])
+  store.failGet = true
+  expect((await $.prompt.submit(prompt)).context).toEqual(['Balancer note: off.'])
+})
+
+test('invalid global records fall back to configuration', async ($, on) => {
+  mock.clock(on)
+  mock.store(on, {
+    'all.mode': { value: 'turbo', at: 1000 },
+    'all.codexModel': { value: '-rf', at: 1000 },
+    'all.codexEffort': { value: 'unknown', at: 1000 },
+  })
+  echoPrompt(on)
+  const r = await $.command.run({ command: 'balance', args: '' } as never)
+  expect(r.text).toContain('balance light (default)')
+  expect(r.text).toContain('codex default/xhigh (default)')
+  expect((await $.prompt.submit(prompt)).context?.[0]).toContain('Codex default model at effort xhigh')
+})
+
+test('turn completion refreshes the band without rewriting an unchanged mirror', async ($, on) => {
+  mock.clock(on)
+  const store = settingsStore(on, { 'all.mode': { value: 'off', at: 500 } })
+  echoPrompt(on)
+  on('turn.complete', () => ({ text: 'done' }))
+  const writes: unknown[] = []
+  on('state.set', { plugin: 'balancer', key: 'globals' }, (_$, e, next) => {
+    writes.push(e.value)
+    return next(e)
+  })
+  await $.prompt.submit(prompt)
+  await $.prompt.submit(prompt)
+  expect(writes.length).toBe(1)
+  store.values['all.mode'] = { value: 'full', at: 1000 }
+  await $.turn.complete({ answer: 'done', durationMs: 1, isAborted: false, turnId: 'turn-test', reason: 'answer' })
+  expect(writes.length).toBe(2)
+  const ui = await $.ui.mount({
+    plugin: 'balancer', surface: 'terminal', component: 'AbovePrompt',
+    props: { hasSurvey: false, isWorking: false, maxRows: 20, bodyColumns: 100 } as never,
+  })
+  expect((await ui.find({ key: 'mode-full' }))?.props.variant).toBe('primary')
+  expect(await ui.find({ text: 'balance·all' })).toBeTruthy()
+})
+
+test('store read failures do not deny a Codex job', async ($, on) => {
+  const calls = jobMocks(on)
+  on('store.get', () => { throw new Error('store unavailable') })
+  const r = await $.tool.call({ tool: TOOL, dir: '/w/repo' } as never)
+  expect(r.deny).toBe(undefined)
+  expect(calls.commands.length).toBe(1)
+})
+
+test('trust never accepts a global form or writes a store key', async ($, on) => {
+  mock.clock(on)
+  const store = settingsStore(on)
+  const r = await $.command.run({ command: 'codex-trust', args: 'full all', origin: { kind: 'composer' } } as never)
+  expect(r.text).toContain('Unknown tier')
+  expect(store.writes).toEqual([])
+  expect((await $.command.run({ command: 'codex-trust', args: '' } as never)).text).toContain('tier: safe')
+})
+
+test('/codex all promotes the fitted effort, keeps a fallback model out, and never treats all as a slug', async ($, on) => {
+  mock.clock(on, { now: 1000 })
+  const store = settingsStore(on)
+  on('state.get', { plugin: 'balancer', key: 'models' }, () => ({ value: { value: [{ slug: 'account-model', efforts: ['high', 'low'] }], version: 1 } }))
+  const r = await $.command.run({ command: 'codex', args: 'all', origin: { kind: 'bridge' } } as never)
+  expect(r.text).toContain('codex account-model/high (all)')
+  expect(store.values['all.codexModel']).toBe(undefined)
+  expect(store.values['all.codexEffort']).toEqual({ value: 'high', at: 1000 })
+  await $.command.run({ command: 'codex', args: 'account-model' } as never)
+  await $.command.run({ command: 'codex', args: 'all', origin: { kind: 'bridge' } } as never)
+  expect(store.values['all.codexModel']).toEqual({ value: 'account-model', at: 1000 })
+})
+
+for (const [command, args] of [
+  ['codex', 'all all'], ['codex', 'follow all'], ['codex', 'reset'], ['codex', 'reset all extra'],
+  ['balance', 'reset'], ['balance', 'follow all'], ['balance', 'all all'],
+]) {
+  test(`/${command} ${args} gets the usage text and changes nothing`, async ($, on) => {
+    mock.clock(on, { now: 1000 })
+    const store = settingsStore(on)
+    const r = await $.command.run({ command, args, origin: { kind: 'composer' } } as never)
+    expect(r.text).toContain(`Use /${command}`)
+    expect(store.writes).toEqual([])
+    const status = (await $.command.run({ command: 'balance', args: '' } as never)).text
+    expect(status).toContain('balance light (default)')
+    expect(status).toContain('codex default/xhigh (default)')
+  })
+}
+
+test('/codex <effort> all keeps a fallback model out of the global', async ($, on) => {
+  mock.clock(on, { now: 1000 })
+  const store = settingsStore(on)
+  on('state.get', { plugin: 'balancer', key: 'models' }, () => ({ value: { value: [{ slug: 'account-model', efforts: ['high', 'low'] }], version: 1 } }))
+  const r = await $.command.run({ command: 'codex', args: 'low all', origin: { kind: 'composer' } } as never)
+  expect(r.text).toContain('codex account-model/low (all)')
+  expect(store.values['all.codexEffort']).toEqual({ value: 'low', at: 1000 })
+  expect(store.values['all.codexModel']).toBe(undefined)
+})
+
+test('a bare /codex reports without pinning a fitted effort over a newer global', async ($, on) => {
+  const clock = mock.clock(on, { now: 1000 })
+  const store = settingsStore(on)
+  echoPrompt(on)
+  on('state.get', { plugin: 'balancer', key: 'models' }, () => ({ value: { value: [{ slug: 'account-model', efforts: ['high', 'low'] }], version: 1 } }))
+  await $.command.run({ command: 'codex', args: 'account-model low' } as never)
+  store.values['all.codexEffort'] = { value: 'xhigh', at: 1500 }
+  await clock.set(2000)
+  await $.command.run({ command: 'codex', args: '' } as never)
+  expect((await $.prompt.submit(prompt)).context?.[0]).toContain('account-model at effort xhigh')
+})
+
+test('Codex fields resolve independently, follow older globals, and reset to configuration', {
+  options: { codexModel: 'configured-model', codexEffort: 'high' },
+}, async ($, on) => {
+  const clock = mock.clock(on, { now: 1000 })
+  const store = settingsStore(on, {
+    'all.codexModel': { value: 'shared-model', at: 500 }, 'all.codexEffort': { value: 'low', at: 500 },
+  })
+  echoPrompt(on)
+  expect((await $.command.run({ command: 'codex', args: 'session-model' } as never)).text).toContain('codex session-model/low (session)')
+  store.values['all.codexEffort'] = { value: 'medium', at: 1500 }
+  expect((await $.prompt.submit(prompt)).context?.[0]).toContain('session-model at effort medium')
+  expect((await $.command.run({ command: 'codex', args: 'follow' } as never)).text).toContain('codex shared-model/medium (all)')
+  await clock.set(2000)
+  await $.command.run({ command: 'codex', args: 'session-model low' } as never)
+  await clock.set(3000)
+  const r = await $.command.run({ command: 'codex', args: 'reset all', origin: { kind: 'composer' } } as never)
+  expect(r.text).toContain('codex configured-model/high (default)')
+  expect(store.values['all.codexModel']).toEqual({ at: 3000 })
+  expect(store.values['all.codexEffort']).toEqual({ at: 3000 })
+  expect((await $.prompt.submit(prompt)).context?.[0]).toContain('configured-model at effort high')
+})
+
+for (const [command, args] of [['balance', 'off all'], ['codex', 'account-model low all'], ['codex', 'reset all']]) {
+  test(`/${command} ${args} reports a store write failure`, async ($, on) => {
+    mock.clock(on)
+    settingsStore(on).failSet = true
+    expect((await $.command.run({ command, args, origin: { kind: 'composer' } } as never)).text).toBe('balancer: could not save the setting for all sessions.')
+  })
+}
 
 test('every submitted prompt gets a note with the current mode, model and effort', async ($, on) => {
   mock.clock(on)

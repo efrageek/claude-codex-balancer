@@ -1,10 +1,28 @@
 import { expect, test } from 'claude-code/testing'
 
-import { bar, decide, modeNote, parseCodexCredits, parseCodexLimits, policyText, pressure } from './policy'
+import { bar, decide, isMode, modeNote, parseCodexCredits, parseCodexLimits, policyText, pressure, readPick, resolvePick } from './policy'
 
 const NOW = Date.parse('2026-10-17T12:00:00Z')
 const iso = (minutesFromNow: number) => new Date(NOW + minutesFromNow * 60_000).toISOString()
 const defaultRoles = { exploreAgent: 'Explore', codeAgent: '', planAgent: 'Plan', reviewAgent: '', gateAgent: '' }
+
+test('picks use the newest timestamp, with global ties and tombstones', () => {
+  expect(resolvePick({ value: 'full', at: 2 }, { value: 'off', at: 1 }, 'light')).toEqual({ value: 'full', source: 'session' })
+  expect(resolvePick({ value: 'full', at: 1 }, { value: 'off', at: 2 }, 'light')).toEqual({ value: 'off', source: 'all' })
+  expect(resolvePick({ value: 'full', at: 2 }, { value: 'off', at: 2 }, 'light')).toEqual({ value: 'off', source: 'all' })
+  expect(resolvePick(undefined, { value: 'off', at: 1 }, 'light')).toEqual({ value: 'off', source: 'all' })
+  expect(resolvePick({ value: 'full', at: 1 }, { at: 2 }, 'light')).toEqual({ value: 'light', source: 'default' })
+  expect(resolvePick(undefined, undefined, 'light')).toEqual({ value: 'light', source: 'default' })
+})
+
+test('stored picks require a finite timestamp and a valid value or tombstone', () => {
+  expect(readPick({ value: 'off', at: 2 }, isMode)).toEqual({ value: 'off', at: 2 })
+  expect(readPick({ at: 2 }, isMode)).toEqual({ at: 2 })
+  for (const raw of [null, 'off', [], { value: 'turbo', at: 2 }, { value: 'off', at: 'x' }, { at: NaN }, { at: Infinity }, { value: 'off' }, { value: undefined, at: 2 }])
+    expect(readPick(raw, isMode)).toBe(undefined)
+  const isSlug = (v: unknown): v is string => typeof v === 'string' && /^[\w.-]*$/.test(v) && !v.startsWith('-')
+  expect(readPick({ value: '-rf', at: 2 }, isSlug)).toBe(undefined)
+})
 
 test('pressure is used share over elapsed share', () => {
   // Half of a 5h window gone, 50% used: on pace.

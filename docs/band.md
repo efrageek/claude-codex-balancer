@@ -9,13 +9,29 @@ Claude 7d 67% · reset 1d                   read 8m ago · credits 62.5k
 medium → 50/50 · pace Claude 0.8x · Codex 0.4x
 ```
 
-Everything you pick in the band applies to this session only. Defaults for the next session come from the plugin's config (`claude plugin configure balancer@claude-codex-balancer`).
+What you pick in the band applies to this session only. To change mode, model or effort for every session at once, see [Scope](#scope-this-session-or-all-sessions). When nothing is picked, values come from the plugin's config (`claude plugin configure balancer@claude-codex-balancer`).
+
+## Scope: this session or all sessions
+
+Mode, Codex model and Codex effort can each be set for this session or for every session of this install, and the newest pick wins.
+
+- Chips, pickers, `/balance <mode>` and `/codex [model] [effort]` change this session only.
+- `/balance <mode> all` and `/codex [model] [effort] all` change the value for every session, including ones already open. `/balance all` and `/codex all` copy this session's current values to all sessions. A Codex model that is only the fallback (your config default or the first listed model) is not copied; only the effort is.
+- Each of mode, model and effort keeps the time it was picked. The newer pick wins, whether it was made for this session or for all; on a tie the all-sessions value wins. So `/balance off all` turns routing off even in a session where you had picked `full` by hand, and picking `full` again in that session afterwards wins there.
+- `/balance follow` and `/codex follow` drop this session's own pick, so it uses the all-sessions value again. The `use all` button does the same.
+- `/balance reset all` and `/codex reset all` clear the all-sessions value, and every session whose own pick is older goes back to the plugin config. `/balance reset all` clears the mode only; `/codex reset all` clears model and effort.
+- The label says where values come from: `balance·all` or `balance·session` for the mode (plain `balance` is the config default), `codex·all` or `codex·session` for model and effort (`session` when either one is this session's own).
+- `set all` appears next to a group when its value is this session's own and differs from the all-sessions value; pressing it copies the value to all sessions. `use all` appears when the value is this session's own and an all-sessions value exists.
+- Only you can change the all-sessions values: by typing the command at the prompt (or through Remote Control), or with a band button. A command the model runs, a message from another session, or `claude -p` gets "only the person at the prompt can change a setting for all sessions.", so "turn it off everywhere" can't be scripted headless.
+- Every new prompt, subagent launch and Codex job reads the all-sessions values fresh. Another session's band redraws within about a minute, or when its turn ends.
+- The values live in the plugin's store file under your Claude Code config folder, one per install: a development copy loaded with `--plugin-dir` and the marketplace install don't share them. Sharing between running sessions was checked on Claude Code 2.1.322.
+- The Codex tier is never shared or saved; see [Codex tiers](codex-tiers.md).
 
 Agent roles below (exploration, code, plan, review, gate) are the subagent types you set in the [configuration](../README.md#configuration).
 
 ## `balance` chips: the mode
 
-The highlighted chip is the active mode. Picking one changes how the orchestrating Claude routes work from its next request on; `/balance <mode>` does the same.
+The highlighted chip is the active mode. Picking one changes how the orchestrating Claude routes work from its next request on; `/balance <mode>` does the same, and `/balance <mode> all` sets it for every session.
 
 - **`off`**: the mod stops steering. Its only note to Claude is that balancing is off (use Claude subagents, Codex only when you ask); it doesn't force the exploration agent onto Haiku and doesn't refuse the code agent. The band, the quota bars, the transcript pane, the watchdog and `codex_run` keep working, and Codex launched through Bash is still refused: those are tools and safety, not routing. Pick it when you want plain Claude Code for a while.
 - **`light`**: Claude does almost everything. Codex gets only bounded code tasks: a clear spec, a known file list, implement plus tests, a refactor, a script. Pick it when Claude has quota to spare or the work needs Claude's context (MCP tools, live systems, client copy).
@@ -30,7 +46,7 @@ In every mode except `off`, exploration, scouting and data handling go to your `
 - **Model** (`gpt-6.1-sol ▾`): the Codex model every `codex_run` job uses by default. The list comes from the models your Codex account can see (`~/.codex/models_cache.json`).
 - **Effort** (`xhigh ▾`): Codex's reasoning effort, from `low` to `ultra`. Only the levels the chosen model supports are offered. Higher effort thinks longer and spends more Codex quota per job.
 
-The orchestrator can still pick another model for a single job when a task clearly needs it. Effort is different: the band's effort is a ceiling. The orchestrator may lower it for a small job (a trivial edit at `low`), but a higher request is capped to the band's level and the tool result says so. If the model does not support the band's effort, the job uses the highest level the model supports below it. `/codex [model] [effort]` does the same as the pickers; `/codex high` changes only the effort.
+The orchestrator can still pick another model for a single job when a task clearly needs it. Effort is different: the band's effort is a ceiling. The orchestrator may lower it for a small job (a trivial edit at `low`), but a higher request is capped to the band's level and the tool result says so. If the model does not support the band's effort, the job uses the highest level the model supports below it. `/codex [model] [effort]` does the same as the pickers; `/codex high` changes only the effort. Add `all` to set them for every session.
 
 ## `tier:` button: what Codex may touch
 
