@@ -25,7 +25,7 @@ claude plugin test .       # all tests pass; no login needed, about 1 s
 ```
 
 - Type-check with `tsc -p .`. It needs `.claude-plugin/types/` (gitignored), which the engine writes the first time it loads the mod from this folder (`claude --plugin-dir .`). CI does not type-check, so do it locally when you touch types.
-- CI runs validate and test on Claude Code 2.1.300 (pinned in `.github/workflows/`). Don't use engine APIs newer than that pin without bumping it in both workflows.
+- CI runs validate and test on Claude Code 2.1.322 (pinned in `.github/workflows/`). Don't use engine APIs newer than that pin without bumping it in both workflows.
 - Sandboxed agents (Codex in `safe`, containers without the engine) often can't run `claude plugin test`. Then the host runs it before the commit; never commit on "tests could not run".
 
 ## Engine traps we already hit

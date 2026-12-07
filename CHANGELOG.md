@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - The newest pick now wins: a change for all sessions overrides older picks you made in a single session, and a later pick in a session overrides the shared value there. Only the person at the prompt or a band press can change the shared values; the Codex tier stays per session and is never saved.
 - A bare `/codex` no longer saves a fitted effort for the session; it only reports it, and jobs still fit the effort when they start.
+- CI and releases now test on Claude Code 2.1.322 instead of 2.1.300; the README names it as the tested version.
 
 ## [0.2.0] - 2026-11-10
 
