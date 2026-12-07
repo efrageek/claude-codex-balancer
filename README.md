@@ -23,7 +23,7 @@ claude plugin install balancer --marketplace efrageek/claude-codex-balancer
 `balancer` reads both quotas (Claude's 5h/7d windows and Codex's weekly window), works out how fast each is burning, and tells the orchestrating Claude where to send each kind of task. Codex runs show up as native background tasks, and a pane renders their full transcripts.
 
 - **Band above the prompt**: mode chips, Codex model and effort pickers, the tier button, a `transcript` button, quota bars, and the current decision and pace. See [the band, control by control](docs/band.md).
-- **`mcp__balancer__codex_run`**: runs `codex exec` as a native background task in a working copy that already holds `TASK.md`. A call can pick another model or a lower effort, never a higher one.
+- **`mcp__balancer__codex_run`**: runs `codex exec` as a native background task in a working copy that already holds `TASK.md`. A call can pick another model or a lower effort, never a higher one; only you can raise it, for one job, in the confirmation dialog.
 - **Codex transcript pane**: every Codex job of the session, expandable, with messages, commands and their exit status, diffs and the final answer. A watchdog warns when a job stalls.
 - **Commands**: `/balance [off|auto|light|medium|full]`, `/codex [model] [effort]`, `/codex-trust [safe|full]`, `/codex-log`.
 - **Routing policy**: a fixed section in the orchestrator's system prompt only (subagents don't get it). The live mode, model and effort ride a short note on each prompt, so changing mode never busts the prompt cache.
@@ -66,7 +66,7 @@ Every Codex job runs in Codex's `workspace-write` sandbox; nothing passes `dange
 | `safe` (default) | none of your Codex plugins, MCP servers or hooks, no network, writes only in a folder inside the session's folder |
 | `full` | your whole Codex config, optional network and extra writable dirs; you unlock it per session with `/codex-trust full` or the `tier:` button |
 
-- You confirm each job in Claude Code's own dialog, unless your permission rules allow `codex_run`. A `safe` job offers "don't ask again this session"; a `full` job asks every time.
+- You confirm each job in Claude Code's own dialog, unless your permission rules allow `codex_run`. A `safe` job offers "don't ask again this session"; a `full` job asks every time. "Change model or effort" lets you pick both for that one job, even above the band's effort; a typed model outside your Codex model list, or an effort the model doesn't support, refuses the job. See [Confirming jobs](docs/codex-tiers.md#confirming-jobs).
 - Only the main session can start jobs, and the model cannot unlock `full`.
 - Codex launched through Bash is refused. That guard is best-effort; your permission prompt is the real boundary, so keep `Bash(codex exec:*)` and `mcp__balancer__codex_run` out of `permissions.allow`.
 
@@ -80,7 +80,7 @@ Set defaults with `/plugin configure balancer@claude-codex-balancer` in a sessio
 |---|---|---|
 | `mode` | `light` | Default balance mode: `off`, `auto`, `light`, `medium`, `full` |
 | `codexModel` | empty | Default Codex model slug; empty = the first model your Codex account lists in `~/.codex/models_cache.json`, else Codex's own default |
-| `codexEffort` | `xhigh` | Default Codex reasoning effort and the ceiling for jobs; if the model lacks it, jobs use the highest level it supports below it |
+| `codexEffort` | `xhigh` | Default Codex reasoning effort and the ceiling for the orchestrator's jobs (you can go above it for one job in the confirmation); if the model lacks it, jobs use the highest level it supports below it |
 | `stallMinutes` | `15` | Warn when a running Codex job writes nothing for this long |
 | `exploreAgent` | `Explore` | Subagent type for exploration, scouting, reading; the mod runs it (and the built-in Explore) on Haiku; empty = no exploration rule |
 | `codeAgent` | empty | Subagent type for code that stays on Claude; when set, mode `full` refuses it for code unless its description starts with `[non-code]`; empty = "a Claude subagent", no refusal |

@@ -34,3 +34,10 @@ Only the main session can start Codex jobs: `codex_run` refuses calls from subag
 ## Confirming jobs
 
 Before each Codex job the plugin asks you in Claude Code's own dialog, showing the tier, model, effort, folder, and (for `full` jobs) any extra dirs or network. A `safe` job offers "Run, don't ask again this session", so in auto mode you confirm once; a `full` job asks every time. If your permission rules allow `codex_run` (or you run with permissions bypassed) it starts without asking; if they deny it, it never starts; with no one to ask (`claude -p`) it is refused.
+
+The dialog also offers "Change model or effort" whenever there is something to change (another model in your Codex model list, or another effort level). It asks two more questions, then starts the job at once:
+
+1. **Model**: the job's model first, then up to three others from your model list. You can type another model under "Other"; it must be a model slug and, when you have a model list, be in it, or the job is refused. With no other model listed, this question is skipped.
+2. **Effort**: up to four levels the chosen model supports (all six when your model list doesn't have the model), starting from the job's effort, or the nearest supported level below it, then outward. A typed level must be one the model supports, or the job is refused. A model with a single level skips this question; a model with no level the plugin knows refuses the job.
+
+Your pick applies to that job only: the band, `/codex` and the session settings stay as they were. It may go above the band's effort ceiling, which limits the model's requests, not yours. Choosing it never turns on "don't ask again", and dismissing either question refuses the job like "Cancel". The option appears only when the dialog does, so not after "don't ask again", when your permission rules allow `codex_run`, or when permissions are bypassed. Typing an option's label under "Other" counts only when that option is shown: "Change model or effort" typed when it is not offered, or "Run, don't ask again this session" typed in a `full` job's dialog, refuses the job.

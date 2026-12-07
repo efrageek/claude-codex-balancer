@@ -1,6 +1,20 @@
 import { expect, test } from 'claude-code/testing'
 
-import { capEffort, codexCommand, codexProcessPattern, fitEffort, homeRisk, isCodexCommand, isInside, pickTier, shellQuote, stalledFor } from './codex'
+import { capEffort, codexCommand, codexProcessPattern, effortChoices, fitEffort, homeRisk, isCodexCommand, isInside, isSlug, pickTier, shellQuote, stalledFor } from './codex'
+
+test('model slugs cannot be empty, flags or shell input', () => {
+  for (const slug of ['m1', 'm2-preview.1', 'm_3']) expect(isSlug(slug)).toBe(true)
+  for (const slug of ['', '--yolo', '-m1', 'm1 m2', "m1'", 'm1\n', 'm1;id']) expect(isSlug(slug)).toBe(false)
+})
+
+test('effort choices are nearest first, with lower levels winning ties and at most four choices', () => {
+  const order = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra']
+  expect(effortChoices('high', order, order)).toEqual(['high', 'medium', 'xhigh', 'low'])
+  expect(effortChoices('xhigh', ['ultra', 'low', 'minimal', 'high'], order)).toEqual(['high', 'low', 'ultra'])
+  expect(effortChoices('low', ['ultra', 'high', 'medium'], order)).toEqual(['medium', 'high', 'ultra'])
+  expect(effortChoices('high', ['minimal'], order)).toEqual([])
+  expect(effortChoices('high', [], order)).toEqual([])
+})
 
 test('the band effort caps the requested effort', () => {
   const order = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra']

@@ -2,11 +2,13 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 const TOOL = 'mcp__balancer__codex_run'
+const CHANGE = 'Change model or effort'
+const RUN_ALWAYS = "Run, don't ask again this session"
 
-function jobMocks(on: On, realPaths: Record<string, string> = {}, answer = 'Run') {
+function jobMocks(on: On, realPaths: Record<string, string> = {}, answers: Record<string, string> = { Codex: 'Run' }) {
   mock.clock(on)
   mock.env(on, { HOME: '/home/test' })
-  const calls = { questions: [] as string[], commands: [] as string[] }
+  const calls = { questions: [] as string[], headers: [] as string[], options: [] as string[][], commands: [] as string[], descriptions: [] as string[] }
   on('session.cwd', () => ({ value: '/w/repo' }))
   on('process.run', (_$, e) => {
     expect(e.argv).toEqual(['printenv', 'HOME'])
@@ -21,11 +23,18 @@ function jobMocks(on: On, realPaths: Record<string, string> = {}, answer = 'Run'
   // Only codex_run is undecided: newer engines also run this check for the plugin's own question, and an 'ask' there has no one to answer it.
   on('tool.check', { tool: TOOL }, () => ({ decision: 'ask' as const }))
   on('tool.call', { tool: 'AskUserQuestion' }, (_$, e) => {
-    calls.questions.push(e.questions[0]!.question)
-    return { result: { questions: e.questions, answers: { [e.questions[0]!.question]: answer } } }
+    const question = e.questions[0]!
+    const options = question.options.map(o => o.label)
+    expect(options.length >= 2 && options.length <= 4).toBe(true)
+    calls.questions.push(question.question)
+    calls.headers.push(question.header)
+    calls.options.push(options)
+    const answer = answers[question.header]
+    return { result: { questions: e.questions, answers: answer === undefined ? {} : { [question.question]: answer } } }
   })
   on('tool.call', { tool: 'Bash' }, (_$, e) => {
     calls.commands.push(e.command)
+    calls.descriptions.push(e.description ?? '')
     return { result: { stdout: 'started', stderr: '', interrupted: false } }
   })
   return calls
@@ -298,10 +307,196 @@ for (const args of ['low', 'account-model low']) {
 }
 
 test('a declined confirmation starts no job', async ($, on) => {
-  const calls = jobMocks(on, {}, 'Cancel')
+  const calls = jobMocks(on, {}, { Codex: 'Cancel' })
   const r = await $.tool.call({ tool: TOOL, dir: '/w/repo' } as never)
   expect(r.deny ?? r.text).toContain('not confirmed')
   expect(calls.questions.length).toBe(1)
+  expect(calls.commands).toEqual([])
+})
+
+test('confirmation picks a listed model and effort above the ceiling for this job only', { options: { codexEffort: 'low' } }, async ($, on) => {
+  const answers = { Codex: CHANGE, Model: 'm6', Effort: 'ultra' }
+  const calls = jobMocks(on, {}, answers)
+  const saved: string[] = []
+  on('state.set', { plugin: 'balancer', key: ['codexModel', 'codexEffort'] }, (_$, e, next) => {
+    saved.push(String(e.value))
+    return next(e)
+  })
+  on('state.get', { plugin: 'balancer', key: 'models' }, () => ({ value: { value: ['m1', 'm2', 'm3', 'm4', 'm5', 'm6'].map(slug => ({
+    slug, efforts: slug === 'm6' ? ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] : ['low'],
+  })), version: 1 } }))
+  const r = await $.tool.call({ tool: TOOL, dir: '/w/repo', codex_effort: 'ultra' } as never)
+  expect(r.deny).toBe(undefined)
+  expect(calls.headers).toEqual(['Codex', 'Model', 'Effort'])
+  expect(calls.options).toEqual([
+    ['Run', RUN_ALWAYS, CHANGE, 'Cancel'],
+    ['m1', 'm2', 'm3', 'm4'],
+    ['low', 'medium', 'high', 'xhigh'],
+  ])
+  expect(calls.commands.length).toBe(1)
+  expect(calls.commands[0]).toContain("-m 'm6'")
+  expect(calls.commands[0]).toContain('model_reasoning_effort="ultra"')
+  expect(calls.descriptions[0]).toContain('Codex m6/ultra')
+  expect(r.result).toContain('Codex m6 at ultra (picked by the person in the confirmation)')
+  expect(r.result).not.toContain('capped')
+  answers.Codex = 'Run'
+  const second = await $.tool.call({ tool: TOOL, dir: '/w/repo' } as never)
+  expect(second.deny).toBe(undefined)
+  expect(calls.headers).toEqual(['Codex', 'Model', 'Effort', 'Codex'])
+  expect(calls.questions[3]).toContain('m1/low')
+  expect(calls.commands[1]).toContain("-m 'm1'")
+  expect(calls.commands[1]).toContain('model_reasoning_effort="low"')
+  expect(saved).toEqual([])
+})
+
+for (const model of ['m6', '--yolo']) {
+  test(`confirmation refuses typed model ${model} outside the valid model list`, async ($, on) => {
+    const calls = jobMocks(on, {}, { Codex: CHANGE, Model: model })
+    on('state.get', { plugin: 'balancer', key: 'models' }, () => ({ value: { value: [
+      { slug: 'm1', efforts: ['low', 'xhigh'] }, { slug: 'm2', efforts: ['low', 'high'] }, { slug: '--yolo', efforts: ['low'] },
+    ], version: 1 } }))
+    const r = await $.tool.call({ tool: TOOL, dir: '/w/repo' } as never)
+    expect(r.deny ?? r.text).toBe('balancer: the model typed in the confirmation is not in your Codex model list. No job started.')
+    expect(calls.headers).toEqual(['Codex', 'Model'])
+    expect(calls.options[1]).toEqual(['m1', 'm2'])
+    expect(calls.commands).toEqual([])
+  })
+}
+
+for (const effort of ['ultra', 'unknown', 'minimal']) {
+  test(`confirmation refuses unsupported typed effort ${effort}`, async ($, on) => {
+    const calls = jobMocks(on, {}, { Codex: CHANGE, Model: 'm2', Effort: effort })
+    on('state.get', { plugin: 'balancer', key: 'models' }, () => ({ value: { value: [
+      { slug: 'm1', efforts: ['low', 'xhigh'] }, { slug: 'm2', efforts: ['low', 'high', 'minimal'] },
+    ], version: 1 } }))
+    const r = await $.tool.call({ tool: TOOL, dir: '/w/repo' } as never)
+    expect(r.deny ?? r.text).toBe('balancer: m2 does not support the effort typed in the confirmation. No job started.')
+    expect(calls.headers).toEqual(['Codex', 'Model', 'Effort'])
+    expect(calls.options[2]).toEqual(['high', 'low'])
+    expect(calls.commands).toEqual([])
+  })
+}
+
+for (const model of [undefined, 'm2']) {
+  test(`dismissing the ${model ? 'effort' : 'model'} confirmation starts no job`, async ($, on) => {
+    const answers: Record<string, string> = { Codex: CHANGE }
+    if (model) answers.Model = model
+    const calls = jobMocks(on, {}, answers)
+    on('state.get', { plugin: 'balancer', key: 'models' }, () => ({ value: { value: [
+      { slug: 'm1', efforts: ['low', 'xhigh'] }, { slug: 'm2', efforts: ['low', 'high'] },
+    ], version: 1 } }))
+    const r = await $.tool.call({ tool: TOOL, dir: '/w/repo' } as never)
+    expect(r.deny ?? r.text).toContain('not confirmed')
+    expect(calls.headers).toEqual(model ? ['Codex', 'Model', 'Effort'] : ['Codex', 'Model'])
+    expect(calls.commands).toEqual([])
+  })
+}
+
+test('full confirmation changes model and effort without offering or saving session approval', async ($, on) => {
+  const answers = { Codex: CHANGE, Model: 'm2', Effort: 'high' }
+  const calls = jobMocks(on, {}, answers)
+  on('state.get', { plugin: 'balancer', key: 'models' }, () => ({ value: { value: [
+    { slug: 'm1', efforts: ['low', 'xhigh'] }, { slug: 'm2', efforts: ['low', 'high'] },
+  ], version: 1 } }))
+  await $.command.run({ command: 'codex-trust', args: 'full', origin: { kind: 'composer' } } as never)
+  const r = await $.tool.call({ tool: TOOL, dir: '/w/repo' } as never)
+  expect(r.deny).toBe(undefined)
+  expect(calls.headers).toEqual(['Codex', 'Model', 'Effort'])
+  expect(calls.options).toEqual([['Run', CHANGE, 'Cancel'], ['m1', 'm2'], ['high', 'low']])
+  expect(calls.commands[0]).toContain("-m 'm2'")
+  expect(calls.commands[0]).toContain('model_reasoning_effort="high"')
+  expect(r.result).toContain('Codex m2 at high (picked by the person in the confirmation)')
+  answers.Codex = 'Run'
+  const second = await $.tool.call({ tool: TOOL, dir: '/w/repo' } as never)
+  expect(second.deny).toBe(undefined)
+  expect(calls.headers).toEqual(['Codex', 'Model', 'Effort', 'Codex'])
+  expect(calls.questions[3]).toContain('full tier, m1/xhigh')
+})
+
+test('confirmation offers no change when the only model supports just one effort', async ($, on) => {
+  const calls = jobMocks(on)
+  on('state.get', { plugin: 'balancer', key: 'models' }, () => ({ value: { value: [{ slug: 'm1', efforts: ['low'] }], version: 1 } }))
+  const r = await $.tool.call({ tool: TOOL, dir: '/w/repo' } as never)
+  expect(r.deny).toBe(undefined)
+  expect(calls.headers).toEqual(['Codex'])
+  expect(calls.options).toEqual([['Run', RUN_ALWAYS, 'Cancel']])
+})
+
+test('a change option typed when it was not offered refuses the job', async ($, on) => {
+  const calls = jobMocks(on, {}, { Codex: CHANGE })
+  on('state.get', { plugin: 'balancer', key: 'models' }, () => ({ value: { value: [{ slug: 'm1', efforts: ['low'] }], version: 1 } }))
+  const r = await $.tool.call({ tool: TOOL, dir: '/w/repo' } as never)
+  expect(r.deny ?? r.text).toContain('not confirmed')
+  expect(calls.commands).toEqual([])
+})
+
+test("\"don't ask again\" typed in a full confirmation refuses the job and keeps safe jobs asking", async ($, on) => {
+  const answers = { Codex: RUN_ALWAYS }
+  const calls = jobMocks(on, {}, answers)
+  await $.command.run({ command: 'codex-trust', args: 'full', origin: { kind: 'composer' } } as never)
+  const r = await $.tool.call({ tool: TOOL, dir: '/w/repo' } as never)
+  expect(r.deny ?? r.text).toContain('not confirmed')
+  expect(calls.commands).toEqual([])
+  answers.Codex = 'Run'
+  const safe = await $.tool.call({ tool: TOOL, dir: '/w/repo', capabilities: 'safe' } as never)
+  expect(safe.deny).toBe(undefined)
+  expect(calls.questions.length).toBe(2)
+  expect(calls.questions[1]).toContain('safe tier')
+})
+
+test('without a model list confirmation asks only for effort', async ($, on) => {
+  const calls = jobMocks(on, {}, { Codex: CHANGE, Effort: 'low' })
+  const r = await $.tool.call({ tool: TOOL, dir: '/w/repo' } as never)
+  expect(r.deny).toBe(undefined)
+  expect(calls.headers).toEqual(['Codex', 'Effort'])
+  expect(calls.options[1]).toEqual(['xhigh', 'high', 'max', 'medium'])
+  expect(calls.commands[0]).toContain('model_reasoning_effort="low"')
+  expect(calls.commands[0]!.includes(' -m ')).toBe(false)
+  expect(r.result).toContain('Codex default at low (picked by the person in the confirmation)')
+})
+
+for (const model of [undefined, 'default']) {
+  test(`the default model label ${model ? 'selects the empty model' : 'does not turn dismissal into approval'}`, async ($, on) => {
+    const answers: Record<string, string> = { Codex: CHANGE }
+    if (model) answers.Model = model
+    const calls = jobMocks(on, {}, answers)
+    on('state.get', { plugin: 'balancer', key: 'models' }, () => ({ value: { value: [
+      { slug: '', efforts: ['low'] }, { slug: 'm2', efforts: ['low'] },
+    ], version: 1 } }))
+    const r = await $.tool.call({ tool: TOOL, dir: '/w/repo' } as never)
+    expect(calls.headers).toEqual(['Codex', 'Model'])
+    expect(calls.options[1]).toEqual(['default', 'm2'])
+    if (model) {
+      expect(r.deny).toBe(undefined)
+      expect(calls.commands[0]!.includes(' -m ')).toBe(false)
+      expect(r.result).toContain('Codex default at low (picked by the person in the confirmation)')
+    } else {
+      expect(r.deny ?? r.text).toContain('not confirmed')
+      expect(calls.commands).toEqual([])
+    }
+  })
+}
+
+test('picking a model with a single known effort skips the effort question', async ($, on) => {
+  const calls = jobMocks(on, {}, { Codex: CHANGE, Model: 'm2' })
+  on('state.get', { plugin: 'balancer', key: 'models' }, () => ({ value: { value: [
+    { slug: 'm1', efforts: ['low', 'xhigh'] }, { slug: 'm2', efforts: ['ultra', 'minimal'] },
+  ], version: 1 } }))
+  const r = await $.tool.call({ tool: TOOL, dir: '/w/repo' } as never)
+  expect(r.deny).toBe(undefined)
+  expect(calls.headers).toEqual(['Codex', 'Model'])
+  expect(calls.commands[0]).toContain("-m 'm2'")
+  expect(calls.commands[0]).toContain('model_reasoning_effort="ultra"')
+})
+
+test('picking a model with no known efforts refuses the job', async ($, on) => {
+  const calls = jobMocks(on, {}, { Codex: CHANGE, Model: 'm2' })
+  on('state.get', { plugin: 'balancer', key: 'models' }, () => ({ value: { value: [
+    { slug: 'm1', efforts: ['low', 'xhigh'] }, { slug: 'm2', efforts: ['minimal'] },
+  ], version: 1 } }))
+  const r = await $.tool.call({ tool: TOOL, dir: '/w/repo' } as never)
+  expect(r.deny ?? r.text).toBe('balancer: m2 has no supported effort. No job started.')
+  expect(calls.headers).toEqual(['Codex', 'Model'])
   expect(calls.commands).toEqual([])
 })
 
