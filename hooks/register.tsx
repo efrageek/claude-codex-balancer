@@ -27,6 +27,7 @@ const PANE = 'codex-log'
 
 const TOOL = 'mcp__balancer__codex_run'
 const CODEX_DENY = `balancer: run Codex through ${TOOL}, not Bash. If the word only appears in text (a commit message, a grep), capitalize or rephrase it.`
+const CODEX_PERSISTENT = `persistent is Codex's long-running mode: it keeps working for hours, sometimes more than a day, and uses more tokens. It isn't a reasoning level, so balancer jobs never use it; turn it on in Codex itself. Nothing changed.`
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra']
 const CODEX_CHECK_MS = 5 * 60_000
 const DEFAULT_PROMPT = 'Read TASK.md and do it. When done, write REPORT.md: what changed, tests run and their result, what you skipped.'
@@ -66,7 +67,7 @@ async function current($: $) {
   return {
     mode: mode ?? defaults.mode,
     model: model || defaults.model || (await $.state.get(modelsRef)).value?.[0]?.slug || '',
-    effort: effort ?? defaults.effort,
+    effort: effort && EFFORTS.includes(effort) ? effort : defaults.effort,
     claude: claude ?? [],
     codex: codex ?? [],
   }
@@ -492,6 +493,7 @@ export const register: Register = (on, options) => {
 
   on('command.run', { command: 'codex' }, async ($, e) => {
     const words = e.args.trim().split(/\s+/).filter(Boolean)
+    if (words.includes('persistent')) return { text: `${CODEX_PERSISTENT} ${await status($)}` }
     // A lone effort word ("/codex high") changes the effort, not the model.
     const effort = words.find(w => EFFORTS.includes(w))
     const model = words.find(w => !EFFORTS.includes(w))
@@ -586,7 +588,8 @@ export const register: Register = (on, options) => {
     const credits = await read($, creditsRef)
     const isCompact = (await read($, compactRef)) ?? false
     const trust = (await read($, trustRef)) ?? 'safe'
-    const found = models.find(m => m.slug === c.model)?.efforts
+    // Only levels a job can run: never Astra's persistent mode, and never an empty picker.
+    const found = models.find(m => m.slug === c.model)?.efforts.filter(l => EFFORTS.includes(l))
     const efforts = found?.length ? found : EFFORTS
     // Two columns, each bar half the band less its gutter.
     const width = Math.max(10, Math.floor((e.props.bodyColumns ?? 80) / 2) - 4)

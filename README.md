@@ -109,6 +109,7 @@ echo '{"exploreAgent":"explorer","codeAgent":"coder","planAgent":"architect","re
 - **The band says Codex has no reading**: is the Codex CLI installed and logged in? Codex only records its quota while it runs, so run one Codex task, then check again. `auto` acts as `medium` until then.
 - **No routing policy in an organization-managed Claude Code**: `prompt.compose` hooks don't run for user-installed plugins there, so the policy isn't injected. The Haiku override and the `full`-mode refusal still apply.
 - **A job runs at a lower effort than configured**: the model does not support that level, so the job uses the highest one it supports below it. Pick another model with `/codex <model>`.
+- **`persistent` is missing from the effort picker**: it is Codex's long-running mode (it keeps working for hours, sometimes more than a day, and uses more tokens), not a reasoning level, so balancer jobs never use it. Turn it on in Codex itself.
 - **A Bash command is refused for mentioning Codex**: capitalize or rephrase the word, or use `codex_run`.
 
 ## Uninstall

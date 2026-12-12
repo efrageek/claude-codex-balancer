@@ -13,6 +13,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - CI and releases now test on Claude Code 2.1.322 instead of 2.1.300; the README names it as the tested version.
 
+### Fixed
+
+- The band's effort picker no longer offers levels the plugin doesn't know.
+  - These include `persistent`, GPT-6.3 Astra's long-running Codex mode, which is not a reasoning level.
+  - Picking `persistent` made every job that used the band's effort fail. It also let a job that asked for its own effort skip the band's ceiling.
+  - A session effort already set to `persistent` now falls back to your configured default.
+  - `/codex persistent` now explains the mode instead of saving `persistent` as the model.
+
 ### Security
 
 - Typing "Run, don't ask again this session" under "Other" in a `full` job's confirmation no longer starts the job and stops the confirmation for later `safe` jobs; it refuses the job.
