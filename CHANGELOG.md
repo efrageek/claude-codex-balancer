@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-12
+
 ### Added
 
 - `AGENTS.md` with conventions for contributors and coding agents.
@@ -12,6 +14,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - "Change model or effort" in the Codex job confirmation: pick the model and reasoning effort for that one job, without sending the prompt again. The band and session settings don't change.
 
 ### Changed
+
+This is a 0.x minor release, so it may break existing setups. Read these first:
 
 - The newest pick now wins: a change for all sessions overrides older picks you made in a single session, and a later pick in a session overrides the shared value there. Only the person at the prompt or a band press can change the shared values; the Codex tier stays per session and is never saved.
 - A bare `/codex` no longer saves a fitted effort for the session; it only reports it, and jobs still fit the effort when they start.
