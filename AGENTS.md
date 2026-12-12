@@ -24,7 +24,7 @@ claude plugin validate .   # must be clean, no warnings
 claude plugin test .       # all tests pass; no login needed, about 1 s
 ```
 
-- Type-check with `tsc -p .`. It needs `.claude-plugin/types/` (gitignored), which the engine writes the first time it loads the mod from this folder (`claude --plugin-dir .`). CI does not type-check, so do it locally when you touch types.
+- Type-check with `tsc -p .`. It needs `.claude-plugin/types/` (gitignored), which the engine writes the first time it loads the mod from this folder (`claude --plugin-dir .`). CI does not type-check, so do it locally when you touch types. `tsconfig.json` leaves out the engine's `claude-code-mcp` types on purpose: that file lists whatever MCP servers your session had connected, and with a few hundred tools the engine's `tool.call` types overflow TypeScript's depth limit (TS2589) the first time they are used. Nothing in this repo reads those types.
 - CI runs validate and test on Claude Code 2.1.322 (pinned in `.github/workflows/`). Don't use engine APIs newer than that pin without bumping it in both workflows.
 - Sandboxed agents (Codex in `safe`, containers without the engine) often can't run `claude plugin test`. Then the host runs it before the commit; never commit on "tests could not run".
 
