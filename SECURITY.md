@@ -13,6 +13,7 @@ Report privately with [GitHub private vulnerability reporting](https://github.co
 - The `codex_run` guard: sandbox flags, `dir` and `writable_dirs` checks, subagent refusal.
 - The `safe` and `full` tiers and how `full` is unlocked.
 - The confirmation dialog shown before each Codex job.
+- Who can change the settings shared by all sessions (`/balance … all`, `/codex … all`): only the person at the prompt (or through Remote Control) or a band press, never the model or another session. This holds at the plugin API: anything that can edit the plugin's store file in your Claude Code config folder can change them too. Those values set routing and the effort ceiling, never the Codex tier.
 - The Bash guard that refuses Codex launches.
 - Transcript rendering (control and bidi characters in Codex output).
 
