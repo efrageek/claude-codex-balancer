@@ -4,6 +4,10 @@ export type CodexTier = 'safe' | 'full'
 export const TIERS: readonly CodexTier[] = ['safe', 'full']
 export const isTier = (s: unknown): s is CodexTier => TIERS.includes(s as CodexTier)
 
+export function isSlug(s: string): boolean {
+  return /^[\w.-]+$/.test(s) && !s.startsWith('-')
+}
+
 // The tier a job runs in: what the model asked for, else the one the person picked in the band.
 export function pickTier(requested: string | undefined, isTrusted: boolean): string {
   return requested ?? (isTrusted ? 'full' : 'safe')
@@ -21,6 +25,18 @@ export function capEffort(requested: string | undefined, ceiling: string, order:
 export function fitEffort(effort: string, supported: readonly string[], order: readonly string[]): string | undefined {
   if (supported.includes(effort)) return effort
   return [...order].reverse().find(l => supported.includes(l) && order.indexOf(l) <= order.indexOf(effort))
+}
+
+// Up to four levels for the confirmation: the job's own, then lower ones nearest first, then higher ones,
+// with the lowest always kept (a one-off change is usually to spend less on a small job).
+export function effortChoices(effort: string, supported: readonly string[], order: readonly string[]): string[] {
+  const levels = order.filter(l => supported.includes(l))
+  if (!levels.length) return []
+  const at = order.indexOf(fitEffort(effort, levels, order) ?? levels[0]!)
+  const rank = (l: string) => (order.indexOf(l) <= at ? at - order.indexOf(l) : order.length + order.indexOf(l))
+  const choices = [...levels].sort((a, b) => rank(a) - rank(b)).slice(0, 4)
+  if (!choices.includes(levels[0]!)) choices[3] = levels[0]!
+  return choices
 }
 
 export function shellQuote(s: string): string {
