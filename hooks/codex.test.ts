@@ -7,9 +7,12 @@ test('model slugs cannot be empty, flags or shell input', () => {
   for (const slug of ['', '--yolo', '-m1', 'm1 m2', "m1'", 'm1\n', 'm1;id']) expect(isSlug(slug)).toBe(false)
 })
 
-test('effort choices are nearest first, with lower levels winning ties and at most four choices', () => {
+test('effort choices start at the job level, go down before up, always keep the lowest and stop at four', () => {
   const order = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra']
-  expect(effortChoices('high', order, order)).toEqual(['high', 'medium', 'xhigh', 'low'])
+  expect(effortChoices('high', order, order)).toEqual(['high', 'medium', 'low', 'xhigh'])
+  expect(effortChoices('xhigh', order, order)).toEqual(['xhigh', 'high', 'medium', 'low'])
+  expect(effortChoices('ultra', order, order)).toEqual(['ultra', 'max', 'xhigh', 'low'])
+  expect(effortChoices('low', order, order)).toEqual(['low', 'medium', 'high', 'xhigh'])
   expect(effortChoices('xhigh', ['ultra', 'low', 'minimal', 'high'], order)).toEqual(['high', 'low', 'ultra'])
   expect(effortChoices('low', ['ultra', 'high', 'medium'], order)).toEqual(['medium', 'high', 'ultra'])
   expect(effortChoices('high', ['minimal'], order)).toEqual([])

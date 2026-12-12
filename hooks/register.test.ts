@@ -449,7 +449,7 @@ test('without a model list confirmation asks only for effort', async ($, on) => 
   const r = await $.tool.call({ tool: TOOL, dir: '/w/repo' } as never)
   expect(r.deny).toBe(undefined)
   expect(calls.headers).toEqual(['Codex', 'Effort'])
-  expect(calls.options[1]).toEqual(['xhigh', 'high', 'max', 'medium'])
+  expect(calls.options[1]).toEqual(['xhigh', 'high', 'medium', 'low'])
   expect(calls.commands[0]).toContain('model_reasoning_effort="low"')
   expect(calls.commands[0]!.includes(' -m ')).toBe(false)
   expect(r.result).toContain('Codex default at low (picked by the person in the confirmation)')

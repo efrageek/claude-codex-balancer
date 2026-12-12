@@ -27,11 +27,16 @@ export function fitEffort(effort: string, supported: readonly string[], order: r
   return [...order].reverse().find(l => supported.includes(l) && order.indexOf(l) <= order.indexOf(effort))
 }
 
+// Up to four levels for the confirmation: the job's own, then lower ones nearest first, then higher ones,
+// with the lowest always kept (a one-off change is usually to spend less on a small job).
 export function effortChoices(effort: string, supported: readonly string[], order: readonly string[]): string[] {
   const levels = order.filter(l => supported.includes(l))
   if (!levels.length) return []
-  const first = order.indexOf(fitEffort(effort, levels, order) ?? levels[0]!)
-  return levels.sort((a, b) => Math.abs(order.indexOf(a) - first) - Math.abs(order.indexOf(b) - first) || order.indexOf(a) - order.indexOf(b)).slice(0, 4)
+  const at = order.indexOf(fitEffort(effort, levels, order) ?? levels[0]!)
+  const rank = (l: string) => (order.indexOf(l) <= at ? at - order.indexOf(l) : order.length + order.indexOf(l))
+  const choices = [...levels].sort((a, b) => rank(a) - rank(b)).slice(0, 4)
+  if (!choices.includes(levels[0]!)) choices[3] = levels[0]!
+  return choices
 }
 
 export function shellQuote(s: string): string {
