@@ -25,7 +25,7 @@
     "codexEffort": {
       "type": "string",
       "title": "Default Codex reasoning effort",
-      "description": "low to ultra; not every model supports max or ultra. Used when neither this session nor /codex <effort> all has set an effort.",
+      "description": "low to ultra; not every model supports max or ultra, and Codex's persistent mode is not a reasoning level, so jobs never use it. Used when neither this session nor /codex <effort> all has set an effort.",
       "options": ["low", "medium", "high", "xhigh", "max", "ultra"],
       "default": "xhigh"
     },

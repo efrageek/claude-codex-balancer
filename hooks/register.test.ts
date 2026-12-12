@@ -522,6 +522,32 @@ test('codex_run fits unsupported effort instead of denying', async ($, on) => {
   expect(r.result).toContain('has no xhigh; effort fitted to high')
 })
 
+for (const requested of [undefined, 'ultra']) {
+  test(`a stored persistent effort falls back to high for ${requested ?? 'default'} jobs`, { options: { codexEffort: 'high' } }, async ($, on) => {
+    const calls = jobMocks(on)
+    on('state.get', { plugin: 'balancer', key: 'codexEffort' }, () => ({ value: { value: 'persistent', version: 1 } }))
+    const r = await $.tool.call({ tool: TOOL, dir: '/w/repo', codex_effort: requested } as never)
+    expect(r.deny).toBe(undefined)
+    expect(calls.commands[0]).toContain('model_reasoning_effort="high"')
+    if (requested) expect(r.result).toContain('effort capped at high by the band')
+  })
+}
+
+for (const args of ['persistent', 'm1 persistent']) {
+  test(`/codex ${args} explains the mode without changing model or effort`, async ($, on) => {
+    mock.clock(on)
+    const saved: string[] = []
+    on('state.set', { plugin: 'balancer', key: ['codexModel', 'codexEffort'] }, (_$, e, next) => {
+      saved.push(e.key)
+      return next(e)
+    })
+    const r = await $.command.run({ command: 'codex', args } as never)
+    expect(r.text).toContain('long-running')
+    expect(r.text).toContain('codex default/xhigh')
+    expect(saved).toEqual([])
+  })
+}
+
 test('/codex uses the same effort fit', async ($, on) => {
   mock.clock(on)
   on('state.get', { plugin: 'balancer', key: 'models' }, () => ({ value: { value: [{ slug: 'account-model', efforts: ['high', 'low', 'medium'] }], version: 1 } }))
@@ -604,6 +630,16 @@ for (const model of ['m6', '--yolo']) {
     expect(calls.commands).toEqual([])
   })
 }
+
+test('confirmation never offers or accepts persistent as an effort', async ($, on) => {
+  const calls = jobMocks(on, {}, { Codex: CHANGE, Effort: 'persistent' })
+  on('state.get', { plugin: 'balancer', key: 'models' }, () => ({ value: { value: [{ slug: 'm1', efforts: ['low', 'high', 'persistent'] }], version: 1 } }))
+  const r = await $.tool.call({ tool: TOOL, dir: '/w/repo', codex_model: 'm1' } as never)
+  expect(calls.headers).toEqual(['Codex', 'Effort'])
+  expect(calls.options[1]).toEqual(['high', 'low'])
+  expect(r.deny ?? r.text).toContain('does not support the effort typed in the confirmation')
+  expect(calls.commands).toEqual([])
+})
 
 for (const effort of ['ultra', 'unknown', 'minimal']) {
   test(`confirmation refuses unsupported typed effort ${effort}`, async ($, on) => {
