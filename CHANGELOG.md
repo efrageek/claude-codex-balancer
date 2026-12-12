@@ -7,10 +7,14 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 
 - `AGENTS.md` with conventions for contributors and coding agents.
+- Settings for every session at once: `/balance <mode> all` and `/codex [model] [effort] all` change mode, model and effort in all sessions, including open ones. `/balance all` and `/codex all` copy this session's values; `follow` makes a session use the shared values again; `reset all` goes back to the plugin config.
+- The band shows where mode and Codex settings come from (`balance·all`, `codex·session`) and offers `set all` and `use all` buttons.
 - "Change model or effort" in the Codex job confirmation: pick the model and reasoning effort for that one job, without sending the prompt again. The band and session settings don't change.
 
 ### Changed
 
+- The newest pick now wins: a change for all sessions overrides older picks you made in a single session, and a later pick in a session overrides the shared value there. Only the person at the prompt or a band press can change the shared values; the Codex tier stays per session and is never saved.
+- A bare `/codex` no longer saves a fitted effort for the session; it only reports it, and jobs still fit the effort when they start.
 - CI and releases now test on Claude Code 2.1.322 instead of 2.1.300; the README names it as the tested version.
 
 ### Fixed
@@ -18,7 +22,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - The band's effort picker no longer offers levels the plugin doesn't know.
   - These include `persistent`, GPT-6.3 Astra's long-running Codex mode, which is not a reasoning level.
   - Picking `persistent` made every job that used the band's effort fail. It also let a job that asked for its own effort skip the band's ceiling.
-  - A session effort already set to `persistent` now falls back to your configured default.
+  - A session effort already set to `persistent` is now ignored. The session uses the shared effort instead, or your configured default when there is none.
   - `/codex persistent` now explains the mode instead of saving `persistent` as the model.
 
 ### Security
